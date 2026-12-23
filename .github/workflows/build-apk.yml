@@ -44,7 +44,7 @@ jobs:
           fi
           echo "$(dirname "$SDKMANAGER")" >> "$GITHUB_PATH"
           yes | "$SDKMANAGER" --licenses > /dev/null || true
-          "$SDKMANAGER" "platforms;android-35" "build-tools;35.0.0"
+          "$SDKMANAGER" "platforms;android-34" "build-tools;34.0.0"
 
       - name: Install Pillow for launcher icons
         run: python3 -m pip install --break-system-packages --quiet pillow || python3 -m pip install --quiet pillow
@@ -97,14 +97,14 @@ jobs:
 
           android {
               namespace 'com.kamikazefc.portal'
-              compileSdk 35
+              compileSdk 34
 
               defaultConfig {
                   applicationId "com.kamikazefc.portal"
-                  minSdk 24
-                  targetSdk 35
-                  versionCode 1
-                  versionName "1.0.0"
+                  minSdk 21
+                  targetSdk 34
+                  versionCode 2
+                  versionName "1.1.0"
               }
 
               signingConfigs {
@@ -113,7 +113,15 @@ jobs:
                       storePassword System.getenv("KEYSTORE_PASSWORD") ?: "kkfc2026release"
                       keyAlias System.getenv("KEY_ALIAS") ?: "kkfc"
                       keyPassword System.getenv("KEY_PASSWORD") ?: "kkfc2026release"
+                      enableV1Signing = true
+                      enableV2Signing = true
+                      enableV3Signing = true
                   }
+              }
+
+              dependenciesInfo {
+                  includeInApk = false
+                  includeInBundle = false
               }
 
               buildTypes {
@@ -135,7 +143,7 @@ jobs:
           }
 
           dependencies {
-              implementation 'androidx.core:core-ktx:1.15.0'
+              implementation 'androidx.core:core-ktx:1.13.1'
               implementation 'androidx.appcompat:appcompat:1.7.0'
               implementation 'androidx.swiperefreshlayout:swiperefreshlayout:1.1.0'
           }
@@ -440,7 +448,7 @@ jobs:
           else
             keytool -genkeypair -v \
               -keystore android-app/app/kkfc-release.jks \
-              -keyalg RSA -keysize 2048 -validity 10000 \
+              -keyalg RSA -sigalg SHA256withRSA -keysize 2048 -validity 10000 \
               -alias "$KEY_ALIAS" \
               -storepass "$KEYSTORE_PASSWORD" \
               -keypass "$KEY_PASSWORD" \
@@ -460,8 +468,11 @@ jobs:
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD || 'kkfc2026release' }}
         run: |
           echo "sdk.dir=${ANDROID_HOME}" > local.properties
-          gradle assembleRelease --no-daemon
+          gradle clean assembleRelease --no-daemon
           cp app/build/outputs/apk/release/app-release.apk ../kamikaze-fc.apk
+          "$ANDROID_HOME/build-tools/34.0.0/zipalign" -c -v 4 ../kamikaze-fc.apk | tail -n 5
+          "$ANDROID_HOME/build-tools/34.0.0/apksigner" verify --verbose --print-certs ../kamikaze-fc.apk
+          "$ANDROID_HOME/build-tools/34.0.0/aapt2" dump badging ../kamikaze-fc.apk | head -n 15
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4

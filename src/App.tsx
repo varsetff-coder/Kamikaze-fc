@@ -101,6 +101,14 @@ import { DirectChatView } from './components/DirectChatView';
 import { NotificationBell } from './components/NotificationBell';
 import { PWAInstallButton } from './components/PWAInstallButton';
 import { OfflineIndicator } from './components/OfflineIndicator';
+import { TrainingAlarmOverlay } from './components/TrainingAlarmOverlay';
+import {
+  TRAINING_ALARM_DURATION_SEC,
+  isAlarmDoneForSession,
+  markAlarmDoneForSession,
+  stopTrainingAlarm,
+  unlockAlarmAudio,
+} from './utils/alarm';
 import {
   getNotificationPermission,
   loadSoundEnabled,
@@ -181,6 +189,8 @@ export default function App() {
   const [trainingRsvps, setTrainingRsvps] = useState<
     Record<string, Record<string, TrainingRsvp>>
   >({});
+  const [activeAlarmSession, setActiveAlarmSession] = useState<TrainingSession | null>(null);
+  const [isTestAlarm, setIsTestAlarm] = useState(false);
   const [playerStatsMap, setPlayerStatsMap] = useState<Record<string, PlayerStatRecord>>({});
   const [fines, setFines] = useState<FineRecord[]>([]);
   const [rawMatches, setRawMatches] = useState<Array<Omit<MatchCallUp, 'rsvps'>>>([]);
@@ -256,6 +266,17 @@ export default function App() {
     return () => navigator.serviceWorker.removeEventListener('message', onSwMessage);
   }, []);
 
+  // Unlock Web Audio API on first tap/click so scheduled training alarm rings loudly immediately
+  useEffect(() => {
+    const unlock = () => unlockAlarmAudio();
+    window.addEventListener('pointerdown', unlock, { passive: true, once: true });
+    window.addEventListener('keydown', unlock, { passive: true, once: true });
+    return () => {
+      window.removeEventListener('pointerdown', unlock);
+      window.removeEventListener('keydown', unlock);
+    };
+  }, []);
+
   // 1. Auth state listener
   useEffect(() => {
     const unsub = onAuthStateChanged(auth, (user) => {
@@ -273,6 +294,9 @@ export default function App() {
         setTrainingVideos([]);
         setRawTrainingSessions([]);
         setTrainingRsvps({});
+        setActiveAlarmSession(null);
+        setIsTestAlarm(false);
+        stopTrainingAlarm();
         setPlayerStatsMap({});
         setFines([]);
         setRawMatches([]);
@@ -918,7 +942,7 @@ export default function App() {
     [rawMatches, matchRsvps]
   );
 
-  // Load RSVPs for training sessions
+  // Real-time RSVPs listener for training sessions so Admin immediately sees who tapped IN / OUT
   const loadRsvpsForTrainingSession = useCallback(async (sessionId: string) => {
     try {
       const snap = await getDocs(
@@ -941,10 +965,30 @@ export default function App() {
 
   useEffect(() => {
     if (!isApproved || rawTrainingSessions.length === 0) return;
-    rawTrainingSessions.forEach((s) => {
-      void loadRsvpsForTrainingSession(s.id);
-    });
-  }, [isApproved, rawTrainingSessions, loadRsvpsForTrainingSession]);
+    const unsubs = rawTrainingSessions.map((s) =>
+      onSnapshot(
+        query(collection(db, 'trainingSessions', s.id, 'rsvps'), limit(100)),
+        (snap) => {
+          const map: Record<string, TrainingRsvp> = {};
+          snap.docs.forEach((docSnap) => {
+            const d = docSnap.data();
+            map[docSnap.id] = {
+              userId: String(d.userId || docSnap.id),
+              status: (d.status === 'out' ? 'out' : 'in') as TrainingAttendanceStatus,
+              updatedAt: tsToIso(d.updatedAt),
+            };
+          });
+          setTrainingRsvps((prev) => ({ ...prev, [s.id]: map }));
+        },
+        () => {
+          // Ignore permission errors before rules publish
+        }
+      )
+    );
+    return () => {
+      unsubs.forEach((u) => u());
+    };
+  }, [isApproved, rawTrainingSessions]);
 
   const trainingSessions = useMemo<TrainingSession[]>(
     () =>
@@ -954,6 +998,41 @@ export default function App() {
       })),
     [rawTrainingSessions, trainingRsvps]
   );
+
+  // Automatic 7-minute training alarm scheduler for players when training time arrives
+  useEffect(() => {
+    if (!uid || !isApproved || isManager || isTestAlarm || trainingSessions.length === 0) return;
+
+    const checkAlarms = () => {
+      const now = Date.now();
+      const windowMs = TRAINING_ALARM_DURATION_SEC * 1000;
+      const due = trainingSessions.find((s) => {
+        const startMs = new Date(s.dateTime).getTime();
+        if (Number.isNaN(startMs)) return false;
+        if (now < startMs || now >= startMs + windowMs) return false;
+        if (s.rsvps[uid]) return false;
+        if (isAlarmDoneForSession(uid, s.id)) return false;
+        return true;
+      });
+
+      if (due) {
+        setActiveAlarmSession((curr) => {
+          if (curr?.id === due.id) return curr;
+          void showPhoneNotification({
+            title: 'TRAINING TIME! Alarm Active',
+            body: `${due.venue} — Tap IN or OUT to stop the 7-minute alarm.`,
+            tab: 'training',
+            tag: `kkfc-alarm-${due.id}`,
+          });
+          return due;
+        });
+      }
+    };
+
+    checkAlarms();
+    const id = window.setInterval(checkAlarms, 5000);
+    return () => window.clearInterval(id);
+  }, [uid, isApproved, isManager, isTestAlarm, trainingSessions]);
 
   // Merge isolated private contact info (email + phone) into visible MemberProfiles
   const mergedMembers = useMemo<MemberProfile[]>(() => {
@@ -2487,6 +2566,15 @@ export default function App() {
               onUpdateSession={handleUpdateTrainingSession}
               onDeleteSession={handleDeleteTrainingSession}
               onTrainingRsvp={handleTrainingRsvp}
+              onTestAlarm={
+                isManager
+                  ? (session) => {
+                      unlockAlarmAudio();
+                      setIsTestAlarm(true);
+                      setActiveAlarmSession(session);
+                    }
+                  : undefined
+              }
               onAddVideo={handleAddVideo}
               onUpdateVideo={handleUpdateVideo}
               onDeleteVideo={handleDeleteVideo}
@@ -2568,6 +2656,28 @@ export default function App() {
       )}
 
       <OfflineIndicator />
+
+      {activeAlarmSession && (
+        <TrainingAlarmOverlay
+          session={activeAlarmSession}
+          isTestMode={isTestAlarm}
+          onRespond={async (status) => {
+            if (!isTestAlarm && uid) {
+              markAlarmDoneForSession(uid, activeAlarmSession.id);
+              await handleTrainingRsvp(activeAlarmSession.id, status);
+            }
+            setIsTestAlarm(false);
+            setActiveAlarmSession(null);
+          }}
+          onAutoTimeout={() => {
+            if (!isTestAlarm && uid) {
+              markAlarmDoneForSession(uid, activeAlarmSession.id);
+            }
+            setIsTestAlarm(false);
+            setActiveAlarmSession(null);
+          }}
+        />
+      )}
     </div>
   );
 }

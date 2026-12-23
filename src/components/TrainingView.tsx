@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import {
+  AlarmClock,
   CalendarDays,
   Check,
   ChevronDown,
@@ -41,6 +42,7 @@ interface TrainingViewProps {
   ) => Promise<void>;
   onDeleteSession: (sessionId: string) => Promise<void>;
   onTrainingRsvp: (sessionId: string, status: TrainingAttendanceStatus) => Promise<void>;
+  onTestAlarm?: (session: TrainingSession) => void;
   onAddVideo: (payload: Omit<TrainingVideo, 'id' | 'addedAt'>) => void;
   onUpdateVideo: (videoId: string, payload: Omit<TrainingVideo, 'id' | 'addedAt'>) => void;
   onDeleteVideo: (videoId: string) => void;
@@ -74,6 +76,7 @@ export const TrainingView: React.FC<TrainingViewProps> = ({
   onUpdateSession,
   onDeleteSession,
   onTrainingRsvp,
+  onTestAlarm,
   onAddVideo,
   onUpdateVideo,
   onDeleteVideo,
@@ -229,7 +232,17 @@ export const TrainingView: React.FC<TrainingViewProps> = ({
         </div>
 
         {isManager && (
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            {onTestAlarm && sortedSessions.length > 0 && (
+              <button
+                type="button"
+                onClick={() => onTestAlarm(sortedSessions[0])}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-[#EF4444]/50 bg-[#EF4444]/15 px-3 py-2 text-xs font-semibold text-[#FCA5A5] hover:bg-[#EF4444]/25 whitespace-nowrap"
+              >
+                <AlarmClock className="h-4 w-4" />
+                Test Alarm
+              </button>
+            )}
             <button
               type="button"
               onClick={openAddSession}
@@ -250,6 +263,14 @@ export const TrainingView: React.FC<TrainingViewProps> = ({
         )}
       </div>
 
+      <div className="flex items-center gap-2 rounded-xl border border-[#A855F7]/30 bg-[#A855F7]/10 px-4 py-2.5 text-xs text-[#E9D5FF]">
+        <AlarmClock className="h-4 w-4 shrink-0 text-[#C084FC]" />
+        <span>
+          Training time hole shobar phone-e <strong>7 minute er alarm</strong> bajbe — off korte{' '}
+          <strong>IN</strong> ba <strong>OUT</strong> button-e click korte hobe.
+        </span>
+      </div>
+
       {/* SECTION 1: Training Dates & IN / OUT Attendance */}
       <section className="space-y-3">
         <h2 className="inline-flex items-center gap-2 font-display text-2xl font-bold text-white">
@@ -265,13 +286,20 @@ export const TrainingView: React.FC<TrainingViewProps> = ({
           <div className="space-y-3">
             {sortedSessions.map((session) => {
               const myStatus = session.rsvps[currentUser.id]?.status;
-              const inList = Object.entries(session.rsvps)
+              const approvedPlayers = members.filter(
+                (m) => m.role === 'player' && m.status === 'approved'
+              );
+              const inPlayers = Object.entries(session.rsvps)
                 .filter(([, r]) => r.status === 'in')
-                .map(([uid]) => members.find((m) => m.id === uid)?.name || 'Player');
-              const outList = Object.entries(session.rsvps)
+                .map(([uid]) => members.find((m) => m.id === uid))
+                .filter((m): m is MemberProfile => Boolean(m));
+              const outPlayers = Object.entries(session.rsvps)
                 .filter(([, r]) => r.status === 'out')
-                .map(([uid]) => members.find((m) => m.id === uid)?.name || 'Player');
-              const expanded = expandedSessionId === session.id;
+                .map(([uid]) => members.find((m) => m.id === uid))
+                .filter((m): m is MemberProfile => Boolean(m));
+              const respondedIds = new Set(Object.keys(session.rsvps));
+              const noReplyPlayers = approvedPlayers.filter((m) => !respondedIds.has(m.id));
+              const expanded = isManager ? expandedSessionId !== `closed:${session.id}` : expandedSessionId === session.id;
 
               return (
                 <article
@@ -357,13 +385,24 @@ export const TrainingView: React.FC<TrainingViewProps> = ({
                     <button
                       type="button"
                       onClick={() =>
-                        setExpandedSessionId((prev) => (prev === session.id ? null : session.id))
+                        setExpandedSessionId((prev) => {
+                          if (isManager) {
+                            return prev === `closed:${session.id}` ? null : `closed:${session.id}`;
+                          }
+                          return prev === session.id ? null : session.id;
+                        })
                       }
                       className="inline-flex items-center gap-2 text-xs font-semibold tabular-nums"
                     >
-                      <span className="text-white">{inList.length} IN</span>
+                      <span className="text-white">{inPlayers.length} IN</span>
                       <span className="text-[#64748B]">·</span>
-                      <span className="text-[#FCA5A5]">{outList.length} OUT</span>
+                      <span className="text-[#FCA5A5]">{outPlayers.length} OUT</span>
+                      {noReplyPlayers.length > 0 && isManager && (
+                        <>
+                          <span className="text-[#64748B]">·</span>
+                          <span className="text-[#94A3B8]">{noReplyPlayers.length} Waiting</span>
+                        </>
+                      )}
                       {expanded ? (
                         <ChevronUp className="h-3.5 w-3.5 text-[#C084FC]" />
                       ) : (
@@ -373,19 +412,69 @@ export const TrainingView: React.FC<TrainingViewProps> = ({
                   </div>
 
                   {expanded && (
-                    <div className="mt-3 grid grid-cols-1 gap-3 rounded-xl border border-[#18284B] bg-[#060D1F] p-3.5 text-xs sm:grid-cols-2">
+                    <div className="mt-3 grid grid-cols-1 gap-3 rounded-xl border border-[#18284B] bg-[#060D1F] p-3.5 text-xs sm:grid-cols-2 lg:grid-cols-3">
                       <div>
-                        <p className="font-semibold text-white">IN ({inList.length})</p>
-                        <p className="mt-1 text-[#CBD5E1]">
-                          {inList.length > 0 ? inList.join(', ') : 'No players marked IN yet.'}
-                        </p>
+                        <p className="font-bold text-white">IN ({inPlayers.length})</p>
+                        {inPlayers.length > 0 ? (
+                          <div className="mt-2 flex flex-wrap gap-1.5">
+                            {inPlayers.map((p) => (
+                              <span
+                                key={p.id}
+                                className="inline-flex items-center gap-1 rounded-md border border-white/25 bg-white/10 px-2 py-0.5 text-[11px] font-medium text-white"
+                              >
+                                <Check className="h-3 w-3" />
+                                {p.name}
+                                {p.jerseyNumber > 0 ? ` #${p.jerseyNumber}` : ''}
+                              </span>
+                            ))}
+                          </div>
+                        ) : (
+                          <p className="mt-1.5 text-[#64748B]">No players marked IN yet.</p>
+                        )}
                       </div>
+
                       <div>
-                        <p className="font-semibold text-[#FCA5A5]">OUT ({outList.length})</p>
-                        <p className="mt-1 text-[#CBD5E1]">
-                          {outList.length > 0 ? outList.join(', ') : 'No players marked OUT.'}
-                        </p>
+                        <p className="font-bold text-[#FCA5A5]">OUT ({outPlayers.length})</p>
+                        {outPlayers.length > 0 ? (
+                          <div className="mt-2 flex flex-wrap gap-1.5">
+                            {outPlayers.map((p) => (
+                              <span
+                                key={p.id}
+                                className="inline-flex items-center gap-1 rounded-md border border-[#C42838]/40 bg-[#C42838]/15 px-2 py-0.5 text-[11px] font-medium text-[#FCA5A5]"
+                              >
+                                <X className="h-3 w-3" />
+                                {p.name}
+                                {p.jerseyNumber > 0 ? ` #${p.jerseyNumber}` : ''}
+                              </span>
+                            ))}
+                          </div>
+                        ) : (
+                          <p className="mt-1.5 text-[#64748B]">No players marked OUT yet.</p>
+                        )}
                       </div>
+
+                      {isManager && (
+                        <div>
+                          <p className="font-bold text-[#94A3B8]">
+                            No Response ({noReplyPlayers.length})
+                          </p>
+                          {noReplyPlayers.length > 0 ? (
+                            <div className="mt-2 flex flex-wrap gap-1.5">
+                              {noReplyPlayers.map((p) => (
+                                <span
+                                  key={p.id}
+                                  className="inline-flex items-center rounded-md border border-[#1E315C] bg-[#0B152D] px-2 py-0.5 text-[11px] text-[#94A3B8]"
+                                >
+                                  {p.name}
+                                  {p.jerseyNumber > 0 ? ` #${p.jerseyNumber}` : ''}
+                                </span>
+                              ))}
+                            </div>
+                          ) : (
+                            <p className="mt-1.5 text-emerald-300">Everyone responded!</p>
+                          )}
+                        </div>
+                      )}
                     </div>
                   )}
                 </article>

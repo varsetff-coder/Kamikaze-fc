@@ -20,7 +20,7 @@ jobs:
     env:
       APP_URL: https://kamikazfefc.ai.studio
       APP_NAME: Kamikaze FC
-      APP_PACKAGE: com.kamikazefc.portal
+      APP_PACKAGE: com.kamikazefc.app
 
     steps:
       - name: Checkout repository
@@ -49,12 +49,11 @@ jobs:
       - name: Install Pillow for launcher icons
         run: python3 -m pip install --break-system-packages --quiet pillow || python3 -m pip install --quiet pillow
 
-      - name: Generate Android WebView project
+      - name: Generate clean pure-Java Android WebView project
         run: |
           set -e
-          mkdir -p android-app/app/src/main/java/com/kamikazefc/portal
+          mkdir -p android-app/app/src/main/java/com/kamikazefc/app
           mkdir -p android-app/app/src/main/res/values
-          mkdir -p android-app/app/src/main/res/xml
 
           cat <<'EOF' > android-app/settings.gradle
           pluginManagement {
@@ -78,33 +77,28 @@ jobs:
           cat <<'EOF' > android-app/build.gradle
           plugins {
               id 'com.android.application' version '8.7.3' apply false
-              id 'org.jetbrains.kotlin.android' version '2.0.21' apply false
           }
           EOF
 
           cat <<'EOF' > android-app/gradle.properties
           org.gradle.jvmargs=-Xmx2048m -Dfile.encoding=UTF-8
-          android.useAndroidX=true
-          kotlin.code.style=official
-          android.nonTransitiveRClass=true
           EOF
 
           cat <<'EOF' > android-app/app/build.gradle
           plugins {
               id 'com.android.application'
-              id 'org.jetbrains.kotlin.android'
           }
 
           android {
-              namespace 'com.kamikazefc.portal'
+              namespace 'com.kamikazefc.app'
               compileSdk 34
 
               defaultConfig {
-                  applicationId "com.kamikazefc.portal"
+                  applicationId "com.kamikazefc.app"
                   minSdk 21
                   targetSdk 34
-                  versionCode 2
-                  versionName "1.1.0"
+                  versionCode 1
+                  versionName "2.0.0"
               }
 
               signingConfigs {
@@ -115,7 +109,7 @@ jobs:
                       keyPassword System.getenv("KEY_PASSWORD") ?: "kkfc2026release"
                       enableV1Signing = true
                       enableV2Signing = true
-                      enableV3Signing = true
+                      enableV3Signing = false
                   }
               }
 
@@ -128,7 +122,6 @@ jobs:
                   release {
                       minifyEnabled false
                       signingConfig signingConfigs.release
-                      proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
                   }
               }
 
@@ -136,20 +129,8 @@ jobs:
                   sourceCompatibility JavaVersion.VERSION_17
                   targetCompatibility JavaVersion.VERSION_17
               }
-
-              kotlinOptions {
-                  jvmTarget = '17'
-              }
-          }
-
-          dependencies {
-              implementation 'androidx.core:core-ktx:1.13.1'
-              implementation 'androidx.appcompat:appcompat:1.7.0'
-              implementation 'androidx.swiperefreshlayout:swiperefreshlayout:1.1.0'
           }
           EOF
-
-          touch android-app/app/proguard-rules.pro
 
           cat <<'EOF' > android-app/app/src/main/res/values/strings.xml
           <resources>
@@ -159,7 +140,7 @@ jobs:
 
           cat <<'EOF' > android-app/app/src/main/res/values/styles.xml
           <resources>
-              <style name="AppTheme" parent="Theme.AppCompat.NoActionBar">
+              <style name="AppTheme" parent="android:Theme.DeviceDefault.NoActionBar">
                   <item name="android:windowBackground">#060D1F</item>
                   <item name="android:statusBarColor">#060D1F</item>
                   <item name="android:navigationBarColor">#060D1F</item>
@@ -173,7 +154,7 @@ jobs:
           <manifest xmlns:android="http://schemas.android.com/apk/res/android">
               <uses-permission android:name="android.permission.INTERNET" />
               <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
-              <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+              <uses-permission android:name="android.permission.VIBRATE" />
 
               <application
                   android:allowBackup="true"
@@ -197,211 +178,196 @@ jobs:
           </manifest>
           EOF
 
-          cat <<'EOF' > android-app/app/src/main/java/com/kamikazefc/portal/MainActivity.kt
-          package com.kamikazefc.portal
+          cat <<'EOF' > android-app/app/src/main/java/com/kamikazefc/app/MainActivity.java
+          package com.kamikazefc.app;
 
-          import android.Manifest
-          import android.annotation.SuppressLint
-          import android.app.Activity
-          import android.content.Intent
-          import android.content.pm.PackageManager
-          import android.graphics.Color
-          import android.net.Uri
-          import android.os.Build
-          import android.os.Bundle
-          import android.view.ViewGroup
-          import android.webkit.CookieManager
-          import android.webkit.ValueCallback
-          import android.webkit.WebChromeClient
-          import android.webkit.WebResourceError
-          import android.webkit.WebResourceRequest
-          import android.webkit.WebSettings
-          import android.webkit.WebView
-          import android.webkit.WebViewClient
-          import android.widget.FrameLayout
-          import androidx.activity.OnBackPressedCallback
-          import androidx.activity.result.contract.ActivityResultContracts
-          import androidx.appcompat.app.AppCompatActivity
-          import androidx.core.content.ContextCompat
-          import androidx.swiperefreshlayout.widget.SwipeRefreshLayout
+          import android.annotation.SuppressLint;
+          import android.app.Activity;
+          import android.content.Intent;
+          import android.graphics.Color;
+          import android.net.Uri;
+          import android.os.Build;
+          import android.os.Bundle;
+          import android.view.ViewGroup;
+          import android.webkit.CookieManager;
+          import android.webkit.ValueCallback;
+          import android.webkit.WebChromeClient;
+          import android.webkit.WebResourceError;
+          import android.webkit.WebResourceRequest;
+          import android.webkit.WebSettings;
+          import android.webkit.WebView;
+          import android.webkit.WebViewClient;
+          import android.widget.FrameLayout;
 
-          class MainActivity : AppCompatActivity() {
+          public class MainActivity extends Activity {
 
-              private val appUrl = "https://kamikazfefc.ai.studio"
-              private val appHost = "kamikazfefc.ai.studio"
-              private lateinit var webView: WebView
-              private lateinit var swipeRefresh: SwipeRefreshLayout
-              private var filePathCallback: ValueCallback<Array<Uri>>? = null
+              private static final String APP_URL = "https://kamikazfefc.ai.studio";
+              private static final String APP_HOST = "kamikazfefc.ai.studio";
+              private static final int FILE_CHOOSER_REQ = 1001;
 
-              private val fileChooserLauncher = registerForActivityResult(
-                  ActivityResultContracts.StartActivityForResult()
-              ) { result ->
-                  val uris = if (result.resultCode == Activity.RESULT_OK && result.data != null) {
-                      WebChromeClient.FileChooserParams.parseResult(result.resultCode, result.data)
-                  } else {
-                      null
-                  }
-                  filePathCallback?.onReceiveValue(uris)
-                  filePathCallback = null
-              }
-
-              private val notificationPermLauncher = registerForActivityResult(
-                  ActivityResultContracts.RequestPermission()
-              ) { /* optional permission */ }
+              private WebView webView;
+              private ValueCallback<Uri[]> filePathCallback;
 
               @SuppressLint("SetJavaScriptEnabled")
-              override fun onCreate(savedInstanceState: Bundle?) {
-                  super.onCreate(savedInstanceState)
+              @Override
+              protected void onCreate(Bundle savedInstanceState) {
+                  super.onCreate(savedInstanceState);
 
-                  if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                      val granted = ContextCompat.checkSelfPermission(
-                          this, Manifest.permission.POST_NOTIFICATIONS
-                      ) == PackageManager.PERMISSION_GRANTED
-                      if (!granted) {
-                          notificationPermLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-                      }
-                  }
+                  getWindow().setStatusBarColor(Color.parseColor("#060D1F"));
+                  getWindow().setNavigationBarColor(Color.parseColor("#060D1F"));
 
-                  swipeRefresh = SwipeRefreshLayout(this).apply {
-                      setBackgroundColor(Color.parseColor("#060D1F"))
-                      setColorSchemeColors(Color.parseColor("#A855F7"), Color.WHITE)
-                      setProgressBackgroundColorSchemeColor(Color.parseColor("#0B152D"))
-                  }
+                  FrameLayout root = new FrameLayout(this);
+                  root.setBackgroundColor(Color.parseColor("#060D1F"));
 
-                  webView = WebView(this).apply {
-                      layoutParams = FrameLayout.LayoutParams(
+                  webView = new WebView(this);
+                  webView.setLayoutParams(new FrameLayout.LayoutParams(
                           ViewGroup.LayoutParams.MATCH_PARENT,
                           ViewGroup.LayoutParams.MATCH_PARENT
-                      )
-                      setBackgroundColor(Color.parseColor("#060D1F"))
+                  ));
+                  webView.setBackgroundColor(Color.parseColor("#060D1F"));
+
+                  WebSettings settings = webView.getSettings();
+                  settings.setJavaScriptEnabled(true);
+                  settings.setDomStorageEnabled(true);
+                  settings.setDatabaseEnabled(true);
+                  settings.setCacheMode(WebSettings.LOAD_DEFAULT);
+                  settings.setAllowFileAccess(true);
+                  settings.setLoadWithOverviewMode(true);
+                  settings.setUseWideViewPort(true);
+                  settings.setMediaPlaybackRequiresUserGesture(false);
+                  settings.setJavaScriptCanOpenWindowsAutomatically(true);
+                  settings.setSupportMultipleWindows(false);
+                  settings.setUserAgentString(settings.getUserAgentString() + " KamikazeFCApp/2.0");
+
+                  CookieManager cookies = CookieManager.getInstance();
+                  cookies.setAcceptCookie(true);
+                  if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+                      cookies.setAcceptThirdPartyCookies(webView, true);
                   }
 
-                  val settings = webView.settings
-                  settings.javaScriptEnabled = true
-                  settings.domStorageEnabled = true
-                  settings.databaseEnabled = true
-                  settings.cacheMode = WebSettings.LOAD_DEFAULT
-                  settings.allowFileAccess = true
-                  settings.loadWithOverviewMode = true
-                  settings.useWideViewPort = true
-                  settings.mediaPlaybackRequiresUserGesture = false
-                  settings.javaScriptCanOpenWindowsAutomatically = true
-                  settings.setSupportMultipleWindows(false)
-                  settings.userAgentString = "${settings.userAgentString} KamikazeFCApp/1.0"
+                  webView.setWebViewClient(new WebViewClient() {
+                      @Override
+                      public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
+                          return handleUri(request != null ? request.getUrl() : null);
+                      }
 
-                  val cookies = CookieManager.getInstance()
-                  cookies.setAcceptCookie(true)
-                  cookies.setAcceptThirdPartyCookies(webView, true)
+                      @Override
+                      @SuppressWarnings("deprecation")
+                      public boolean shouldOverrideUrlLoading(WebView view, String url) {
+                          return handleUri(url != null ? Uri.parse(url) : null);
+                      }
 
-                  webView.webViewClient = object : WebViewClient() {
-                      override fun shouldOverrideUrlLoading(
-                          view: WebView?,
-                          request: WebResourceRequest?
-                      ): Boolean {
-                          val uri = request?.url ?: return false
-                          val scheme = uri.scheme?.lowercase() ?: ""
-                          if (scheme == "http" || scheme == "https") {
-                              val host = uri.host?.lowercase() ?: ""
-                              if (host == appHost || host.endsWith("firebaseapp.com") || host.endsWith("googleapis.com")) {
-                                  return false
+                      private boolean handleUri(Uri uri) {
+                          if (uri == null) return false;
+                          String scheme = uri.getScheme() != null ? uri.getScheme().toLowerCase() : "";
+                          if ("http".equals(scheme) || "https".equals(scheme)) {
+                              String host = uri.getHost() != null ? uri.getHost().toLowerCase() : "";
+                              if (APP_HOST.equals(host)
+                                      || host.endsWith("firebaseapp.com")
+                                      || host.endsWith("googleapis.com")) {
+                                  return false;
                               }
                           }
-                          return try {
-                              startActivity(Intent(Intent.ACTION_VIEW, uri))
-                              true
-                          } catch (_: Exception) {
-                              false
+                          try {
+                              startActivity(new Intent(Intent.ACTION_VIEW, uri));
+                              return true;
+                          } catch (Exception ignored) {
+                              return false;
                           }
                       }
 
-                      override fun onPageFinished(view: WebView?, url: String?) {
-                          super.onPageFinished(view, url)
-                          swipeRefresh.isRefreshing = false
-                      }
-
-                      override fun onReceivedError(
-                          view: WebView?,
-                          request: WebResourceRequest?,
-                          error: WebResourceError?
-                      ) {
-                          if (request?.isForMainFrame == true) {
-                              swipeRefresh.isRefreshing = false
-                              val offlineHtml = """
-                                  <!doctype html>
-                                  <html>
-                                  <head>
-                                    <meta name="viewport" content="width=device-width,initial-scale=1"/>
-                                    <style>
-                                      body { background:#060D1F; color:#F1F5F9; font-family:sans-serif; display:flex; align-items:center; justify-content:center; height:100vh; margin:0; text-align:center; padding:24px; box-sizing:border-box; }
-                                      button { margin-top:16px; background:#FFFFFF; color:#060D1F; border:none; border-radius:10px; padding:12px 24px; font-weight:700; font-size:14px; }
-                                    </style>
-                                  </head>
-                                  <body>
-                                    <div>
-                                      <h2 style="margin:0 0 8px;">Kamikaze FC</h2>
-                                      <p style="color:#94A3B8;font-size:13px;">No internet connection. Check data/Wi-Fi and try again.</p>
-                                      <button onclick="window.location.href='$appUrl'">Retry</button>
-                                    </div>
-                                  </body>
-                                  </html>
-                              """.trimIndent()
-                              view?.loadDataWithBaseURL(null, offlineHtml, "text/html", "UTF-8", null)
+                      @Override
+                      public void onReceivedError(WebView view, WebResourceRequest request, WebResourceError error) {
+                          if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && request != null && request.isForMainFrame()) {
+                              showOfflinePage(view);
                           }
                       }
-                  }
 
-                  webView.webChromeClient = object : WebChromeClient() {
-                      override fun onShowFileChooser(
-                          view: WebView?,
-                          callback: ValueCallback<Array<Uri>>?,
-                          params: FileChooserParams?
-                      ): Boolean {
-                          filePathCallback?.onReceiveValue(null)
-                          filePathCallback = callback
-                          val intent = params?.createIntent() ?: Intent(Intent.ACTION_GET_CONTENT).apply {
-                              addCategory(Intent.CATEGORY_OPENABLE)
-                              type = "image/*"
-                          }
-                          return try {
-                              fileChooserLauncher.launch(intent)
-                              true
-                          } catch (_: Exception) {
-                              filePathCallback = null
-                              false
-                          }
+                      private void showOfflinePage(WebView view) {
+                          String offlineHtml = "<!doctype html><html><head>"
+                                  + "<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"/>"
+                                  + "<style>"
+                                  + "body{background:#060D1F;color:#F1F5F9;font-family:sans-serif;display:flex;align-items:center;justify-content:center;height:100vh;margin:0;text-align:center;padding:24px;box-sizing:border-box;}"
+                                  + "button{margin-top:16px;background:#FFFFFF;color:#060D1F;border:none;border-radius:10px;padding:12px 24px;font-weight:700;font-size:14px;}"
+                                  + "</style></head><body><div>"
+                                  + "<h2 style=\"margin:0 0 8px;\">Kamikaze FC</h2>"
+                                  + "<p style=\"color:#94A3B8;font-size:13px;\">No internet connection. Check data/Wi-Fi and try again.</p>"
+                                  + "<button onclick=\"window.location.href='" + APP_URL + "'\">Retry</button>"
+                                  + "</div></body></html>";
+                          view.loadDataWithBaseURL(null, offlineHtml, "text/html", "UTF-8", null);
                       }
-                  }
+                  });
 
-                  swipeRefresh.setOnChildScrollUpCallback { _, _ -> webView.scrollY > 0 }
-                  swipeRefresh.setOnRefreshListener { webView.reload() }
-                  swipeRefresh.addView(webView)
-                  setContentView(swipeRefresh)
-
-                  onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
-                      override fun handleOnBackPressed() {
-                          if (webView.canGoBack()) {
-                              webView.goBack()
+                  webView.setWebChromeClient(new WebChromeClient() {
+                      @Override
+                      public boolean onShowFileChooser(WebView view, ValueCallback<Uri[]> callback, FileChooserParams params) {
+                          if (filePathCallback != null) {
+                              filePathCallback.onReceiveValue(null);
+                          }
+                          filePathCallback = callback;
+                          Intent intent;
+                          if (params != null) {
+                              intent = params.createIntent();
                           } else {
-                              finish()
+                              intent = new Intent(Intent.ACTION_GET_CONTENT);
+                              intent.addCategory(Intent.CATEGORY_OPENABLE);
+                              intent.setType("image/*");
+                          }
+                          try {
+                              startActivityForResult(intent, FILE_CHOOSER_REQ);
+                              return true;
+                          } catch (Exception ignored) {
+                              filePathCallback = null;
+                              return false;
                           }
                       }
-                  })
+                  });
+
+                  root.addView(webView);
+                  setContentView(root);
 
                   if (savedInstanceState != null) {
-                      webView.restoreState(savedInstanceState)
+                      webView.restoreState(savedInstanceState);
                   } else {
-                      webView.loadUrl(appUrl)
+                      webView.loadUrl(APP_URL);
                   }
               }
 
-              override fun onSaveInstanceState(outState: Bundle) {
-                  super.onSaveInstanceState(outState)
-                  webView.saveState(outState)
+              @Override
+              protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+                  super.onActivityResult(requestCode, resultCode, data);
+                  if (requestCode == FILE_CHOOSER_REQ && filePathCallback != null) {
+                      Uri[] results = null;
+                      if (resultCode == Activity.RESULT_OK && data != null) {
+                          results = WebChromeClient.FileChooserParams.parseResult(resultCode, data);
+                      }
+                      filePathCallback.onReceiveValue(results);
+                      filePathCallback = null;
+                  }
               }
 
-              override fun onPause() {
-                  CookieManager.getInstance().flush()
-                  super.onPause()
+              @Override
+              @SuppressWarnings("deprecation")
+              public void onBackPressed() {
+                  if (webView != null && webView.canGoBack()) {
+                      webView.goBack();
+                  } else {
+                      super.onBackPressed();
+                  }
+              }
+
+              @Override
+              protected void onSaveInstanceState(Bundle outState) {
+                  super.onSaveInstanceState(outState);
+                  if (webView != null) {
+                      webView.saveState(outState);
+                  }
+              }
+
+              @Override
+              protected void onPause() {
+                  CookieManager.getInstance().flush();
+                  super.onPause();
               }
           }
           EOF
@@ -470,9 +436,10 @@ jobs:
           echo "sdk.dir=${ANDROID_HOME}" > local.properties
           gradle clean assembleRelease --no-daemon
           cp app/build/outputs/apk/release/app-release.apk ../kamikaze-fc.apk
+          ls -lh ../kamikaze-fc.apk
           "$ANDROID_HOME/build-tools/34.0.0/zipalign" -c -v 4 ../kamikaze-fc.apk | tail -n 5
           "$ANDROID_HOME/build-tools/34.0.0/apksigner" verify --verbose --print-certs ../kamikaze-fc.apk
-          "$ANDROID_HOME/build-tools/34.0.0/aapt2" dump badging ../kamikaze-fc.apk | head -n 15
+          "$ANDROID_HOME/build-tools/34.0.0/aapt2" dump badging ../kamikaze-fc.apk | head -n 20
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
@@ -485,6 +452,6 @@ jobs:
         with:
           tag_name: latest-apk
           name: Kamikaze FC Android App (APK)
-          body: Direct Android APK for Kamikaze FC (auto-updates inside the app whenever you publish).
+          body: Ultra-clean Android APK for Kamikaze FC (auto-updates inside the app whenever you publish).
           files: kamikaze-fc.apk
           make_latest: 'true'

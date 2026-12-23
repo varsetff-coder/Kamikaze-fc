@@ -1,0 +1,356 @@
+{
+  "entities": {
+    "Admin": {
+      "title": "Admin",
+      "description": "Trusted club administrator UID record.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "format": "email", "minLength": 5, "maxLength": 120 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "createdAt"]
+    },
+    "PlayerProfile": {
+      "title": "PlayerProfile",
+      "description": "Club squad profile visible to approved members (no email or phone PII).",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 2, "maxLength": 60 },
+        "age": { "type": "integer" },
+        "jerseyNumber": { "type": "integer" },
+        "position": { "type": "string", "minLength": 2, "maxLength": 60 },
+        "positionGroup": { "type": "string", "enum": ["GK", "DEF", "MID", "FWD"] },
+        "status": { "type": "string", "enum": ["pending", "approved", "rejected"] },
+        "role": { "type": "string", "enum": ["player", "manager"] },
+        "avatarUrl": { "type": "string", "maxLength": 60000 },
+        "rulesAcknowledged": { "type": "boolean" },
+        "joinedAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "name", "age", "jerseyNumber", "position", "positionGroup", "status", "role", "rulesAcknowledged", "joinedAt", "updatedAt"]
+    },
+    "PlayerPrivate": {
+      "title": "PlayerPrivate",
+      "description": "Private player contact PII isolated from squad listing.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "format": "email", "minLength": 5, "maxLength": 120 },
+        "phone": { "type": "string", "minLength": 6, "maxLength": 20, "pattern": "^\\+?[0-9\\s()-]+$" },
+        "joinCode": { "type": "string", "maxLength": 24 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "phone", "updatedAt"]
+    },
+    "RegistrationConfig": {
+      "title": "RegistrationConfig",
+      "description": "Secret club registration code managed exclusively by admin.",
+      "type": "object",
+      "properties": {
+        "code": { "type": "string", "minLength": 4, "maxLength": 24 },
+        "enabled": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["code", "enabled", "updatedAt"]
+    },
+    "RegistrationStatus": {
+      "title": "RegistrationStatus",
+      "description": "Non-secret boolean indicating whether a club registration code is required.",
+      "type": "object",
+      "properties": {
+        "required": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["required", "updatedAt"]
+    },
+    "AdminInit": {
+      "title": "AdminInit",
+      "description": "Immutable one-time lock recording the first club administrator account.",
+      "type": "object",
+      "properties": {
+        "adminUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "format": "email", "minLength": 5, "maxLength": 120 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["adminUid", "email", "createdAt"]
+    },
+    "ClubRule": {
+      "title": "ClubRule",
+      "description": "Official Kamikaze FC club rule.",
+      "type": "object",
+      "properties": {
+        "number": { "type": "string", "minLength": 1, "maxLength": 4 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "description": { "type": "string", "minLength": 1, "maxLength": 600 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["number", "title", "description", "updatedAt"]
+    },
+    "Formation": {
+      "title": "Formation",
+      "description": "Club tactical pitch formation and notes.",
+      "type": "object",
+      "properties": {
+        "activeFormation": { "type": "string", "enum": ["2-2-1", "1-3-1", "4-3-3", "4-4-2", "4-2-3-1", "3-5-2"] },
+        "slots": { "type": "array" },
+        "tacticalNotes": { "type": "string", "maxLength": 1000 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["activeFormation", "slots", "tacticalNotes", "updatedAt"]
+    },
+    "TeamBanner": {
+      "title": "TeamBanner",
+      "description": "Custom Kamikaze FC team banner displayed at the top of Home.",
+      "type": "object",
+      "properties": {
+        "imageUrl": { "type": "string", "maxLength": 350000 },
+        "caption": { "type": "string", "maxLength": 80 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["imageUrl", "caption", "updatedAt"]
+    },
+    "ClubNews": {
+      "title": "ClubNews",
+      "description": "Kamikaze Football Club News banner item managed by admin.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "summary": { "type": "string", "maxLength": 800 },
+        "imageUrl": { "type": "string", "maxLength": 350000 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "summary", "imageUrl", "createdAt", "updatedAt"]
+    },
+    "TrainingVideo": {
+      "title": "TrainingVideo",
+      "description": "Training video link and coach note.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "url": { "type": "string", "minLength": 8, "maxLength": 500, "pattern": "^https?://" },
+        "category": { "type": "string", "enum": ["Tactics", "Fitness", "Finishing", "Defense", "Goalkeeping"] },
+        "duration": { "type": "string", "maxLength": 20 },
+        "coachNote": { "type": "string", "maxLength": 400 },
+        "addedAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "url", "category", "duration", "coachNote", "addedAt", "updatedAt"]
+    },
+    "MatchCallUp": {
+      "title": "MatchCallUp",
+      "description": "Scheduled match call-up details.",
+      "type": "object",
+      "properties": {
+        "opponent": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "dateTime": { "type": "string", "minLength": 8, "maxLength": 40 },
+        "venue": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "competition": { "type": "string", "maxLength": 80 },
+        "kitColor": { "type": "string", "maxLength": 60 },
+        "callUpNote": { "type": "string", "maxLength": 400 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["opponent", "dateTime", "venue", "competition", "kitColor", "callUpNote", "createdAt", "updatedAt"]
+    },
+    "MatchRsvp": {
+      "title": "MatchRsvp",
+      "description": "Individual player RSVP response under a match call-up.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "status": { "type": "string", "enum": ["going", "maybe", "out"] },
+        "note": { "type": "string", "maxLength": 160 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "status", "note", "updatedAt"]
+    },
+    "GroupMessage": {
+      "title": "GroupMessage",
+      "description": "Shared club group chat message.",
+      "type": "object",
+      "properties": {
+        "senderId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "senderName": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "senderRole": { "type": "string", "enum": ["manager", "player"] },
+        "senderJersey": { "type": "integer" },
+        "senderAvatarUrl": { "type": "string", "maxLength": 500, "pattern": "^https?://" },
+        "tag": { "type": "string", "enum": ["Problem", "Plan", "Fitness", "General"] },
+        "text": { "type": "string", "minLength": 1, "maxLength": 500 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["senderId", "senderName", "senderRole", "senderJersey", "tag", "text", "createdAt"]
+    },
+    "PrivateMessage": {
+      "title": "PrivateMessage",
+      "description": "Private 1-to-1 player-to-manager chat message.",
+      "type": "object",
+      "properties": {
+        "playerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "senderId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "senderRole": { "type": "string", "enum": ["manager", "player"] },
+        "tag": { "type": "string", "enum": ["Problem", "Plan", "Fitness", "General"] },
+        "text": { "type": "string", "minLength": 1, "maxLength": 600 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "readByManager": { "type": "boolean" },
+        "readByPlayer": { "type": "boolean" }
+      },
+      "required": ["playerId", "senderId", "senderRole", "tag", "text", "createdAt", "readByManager", "readByPlayer"]
+    },
+    "DirectMessage": {
+      "title": "DirectMessage",
+      "description": "Private 1-to-1 message between any two approved club members.",
+      "type": "object",
+      "properties": {
+        "threadId": { "type": "string", "minLength": 3, "maxLength": 260, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "senderId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "recipientId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "senderName": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "senderRole": { "type": "string", "enum": ["manager", "player"] },
+        "senderJersey": { "type": "integer" },
+        "text": { "type": "string", "minLength": 1, "maxLength": 600 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "readByRecipient": { "type": "boolean" }
+      },
+      "required": ["threadId", "senderId", "recipientId", "senderName", "senderRole", "senderJersey", "text", "createdAt", "readByRecipient"]
+    },
+    "PlayerStats": {
+      "title": "PlayerStats",
+      "description": "Season performance stats and card image managed by admin.",
+      "type": "object",
+      "properties": {
+        "playerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "goals": { "type": "integer" },
+        "assists": { "type": "integer" },
+        "motm": { "type": "integer" },
+        "rating": { "type": "number" },
+        "imageUrl": { "type": "string", "maxLength": 350000 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["playerId", "goals", "assists", "motm", "rating", "updatedAt"]
+    },
+    "TrainingSession": {
+      "title": "TrainingSession",
+      "description": "Scheduled club training session with date, venue, and focus note.",
+      "type": "object",
+      "properties": {
+        "dateTime": { "type": "string", "minLength": 8, "maxLength": 40 },
+        "venue": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "focus": { "type": "string", "maxLength": 300 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["dateTime", "venue", "focus", "createdAt", "updatedAt"]
+    },
+    "TrainingRsvp": {
+      "title": "TrainingRsvp",
+      "description": "Player IN/OUT attendance for a training session.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "status": { "type": "string", "enum": ["in", "out"] },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "status", "updatedAt"]
+    },
+    "Fine": {
+      "title": "Fine",
+      "description": "Player fine record with amount in Taka, reason, and paid status.",
+      "type": "object",
+      "properties": {
+        "playerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "playerName": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "amount": { "type": "number" },
+        "reason": { "type": "string", "minLength": 1, "maxLength": 240 },
+        "status": { "type": "string", "enum": ["pending", "paid"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["playerId", "playerName", "amount", "reason", "status", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/admins/{uid}": {
+      "schema": { "$ref": "Admin" },
+      "description": "Additional manager UIDs managed by the bootstrapped admin."
+    },
+    "/players/{uid}": {
+      "schema": { "$ref": "PlayerProfile" },
+      "description": "Public squad profiles without email or phone PII."
+    },
+    "/playerPrivate/{uid}": {
+      "schema": { "$ref": "PlayerPrivate" },
+      "description": "Isolated contact phone number and email per player."
+    },
+    "/rules/{ruleId}": {
+      "schema": { "$ref": "ClubRule" },
+      "description": "Official club rules managed by admin."
+    },
+    "/clubMeta/formation": {
+      "schema": { "$ref": "Formation" },
+      "description": "Active pitch formation and tactical notes."
+    },
+    "/clubMeta/registration": {
+      "schema": { "$ref": "RegistrationConfig" },
+      "description": "Secret club invite code (admin read/write only; verified server-side on signup)."
+    },
+    "/clubMeta/registrationStatus": {
+      "schema": { "$ref": "RegistrationStatus" },
+      "description": "Public-to-signed-in flag indicating if invite code is required during signup."
+    },
+    "/clubMeta/adminInit": {
+      "schema": { "$ref": "AdminInit" },
+      "description": "Immutable one-time first-admin claim lock."
+    },
+    "/clubMeta/banner": {
+      "schema": { "$ref": "TeamBanner" },
+      "description": "Admin-editable Home team banner image synced live to all members."
+    },
+    "/news/{newsId}": {
+      "schema": { "$ref": "ClubNews" },
+      "description": "Kamikaze Football Club News banners (10+ supported, live synced)."
+    },
+    "/trainingVideos/{videoId}": {
+      "schema": { "$ref": "TrainingVideo" },
+      "description": "Training video links curated by admin."
+    },
+    "/matches/{matchId}": {
+      "schema": { "$ref": "MatchCallUp" },
+      "description": "Match call-ups managed by admin."
+    },
+    "/matches/{matchId}/rsvps/{uid}": {
+      "schema": { "$ref": "MatchRsvp" },
+      "description": "Per-player RSVP responses for a match."
+    },
+    "/groupMessages/{msgId}": {
+      "schema": { "$ref": "GroupMessage" },
+      "description": "Club-wide group chat messages."
+    },
+    "/privateMessages/{msgId}": {
+      "schema": { "$ref": "PrivateMessage" },
+      "description": "Private 1-to-1 messages between a player and manager."
+    },
+    "/directMessages/{msgId}": {
+      "schema": { "$ref": "DirectMessage" },
+      "description": "Private 1-to-1 direct messages between any two approved club members."
+    },
+    "/playerStats/{uid}": {
+      "schema": { "$ref": "PlayerStats" },
+      "description": "Player season stats (goals, assists, best player count, rating, card image)."
+    },
+    "/trainingSessions/{sessionId}": {
+      "schema": { "$ref": "TrainingSession" },
+      "description": "Scheduled club training dates and venues managed by admin."
+    },
+    "/trainingSessions/{sessionId}/rsvps/{uid}": {
+      "schema": { "$ref": "TrainingRsvp" },
+      "description": "Individual player IN/OUT attendance for a training session."
+    },
+    "/fines/{fineId}": {
+      "schema": { "$ref": "Fine" },
+      "description": "Private player fines readable only by the fined player or admin."
+    }
+  }
+}

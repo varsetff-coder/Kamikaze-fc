@@ -1,0 +1,6 @@
+{
+  "name": "Kamikaze FC (KKFC 2026)",
+  "description": "Private club portal for Kamikaze FC with invite-code registration, manager approvals, player profiles, club rules, interactive pitch formation board, training videos, match call-ups with RSVP, and private 1-to-1 manager chat.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

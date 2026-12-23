@@ -1,0 +1,600 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Primitive Helpers ---
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(uid) {
+      return isSignedIn() && request.auth.uid == uid;
+    }
+
+    function isAdmin() {
+      return isSignedIn() && (
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isApprovedPlayer() {
+      return isSignedIn() &&
+        exists(/databases/$(database)/documents/players/$(request.auth.uid)) &&
+        get(/databases/$(database)/documents/players/$(request.auth.uid)).data.status == 'approved';
+    }
+
+    function isClubMember() {
+      return isAdmin() || isApprovedPlayer();
+    }
+
+    // --- Validation Blueprints ---
+    function isValidAdmin(data) {
+      return data.keys().hasAll(['uid', 'email', 'createdAt']) &&
+        data.keys().hasOnly(['uid', 'email', 'createdAt']) &&
+        isValidId(data.uid) &&
+        data.email is string && data.email.size() >= 5 && data.email.size() <= 120 &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidAdminInit(data) {
+      return data.keys().hasAll(['adminUid', 'email', 'createdAt']) &&
+        data.keys().hasOnly(['adminUid', 'email', 'createdAt']) &&
+        isValidId(data.adminUid) &&
+        data.email is string && data.email.size() >= 5 && data.email.size() <= 120 &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidPositionGroup(val) {
+      return val in ['GK', 'DEF', 'MID', 'FWD'];
+    }
+
+    function isValidChatTag(val) {
+      return val in ['Problem', 'Plan', 'Fitness', 'General'];
+    }
+
+    function isValidAvatar(val) {
+      return val is string && val.size() <= 60000 && (
+        val.matches('^https?://.*') ||
+        val.matches('^data:image/jpeg;base64,[A-Za-z0-9+/=]+$')
+      );
+    }
+
+    function isValidBannerImage(val) {
+      return val is string && val.size() >= 8 && val.size() <= 350000 && (
+        val.matches('^https?://.*') ||
+        val.matches('^data:image/jpeg;base64,[A-Za-z0-9+/=]+$')
+      );
+    }
+
+    function isValidBanner(data) {
+      return data.keys().hasAll(['imageUrl', 'caption', 'updatedAt']) &&
+        data.keys().hasOnly(['imageUrl', 'caption', 'updatedAt']) &&
+        isValidBannerImage(data.imageUrl) &&
+        data.caption is string && data.caption.size() <= 80 &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidNews(data) {
+      return data.keys().hasAll(['title', 'summary', 'imageUrl', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['title', 'summary', 'imageUrl', 'createdAt', 'updatedAt']) &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 100 &&
+        data.summary is string && data.summary.size() <= 800 &&
+        isValidBannerImage(data.imageUrl) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidPlayerProfile(data) {
+      return data.keys().hasAll([
+          'id', 'name', 'age', 'jerseyNumber', 'position',
+          'positionGroup', 'status', 'role', 'rulesAcknowledged',
+          'joinedAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'name', 'age', 'jerseyNumber', 'position',
+          'positionGroup', 'status', 'role', 'avatarUrl',
+          'rulesAcknowledged', 'joinedAt', 'updatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        data.name is string && data.name.size() >= 2 && data.name.size() <= 60 &&
+        data.age is int && data.age >= 12 && data.age <= 65 &&
+        data.jerseyNumber is int && data.jerseyNumber >= 0 && data.jerseyNumber <= 99 &&
+        data.position is string && data.position.size() >= 2 && data.position.size() <= 60 &&
+        isValidPositionGroup(data.positionGroup) &&
+        data.status in ['pending', 'approved', 'rejected'] &&
+        data.role in ['player', 'manager'] &&
+        (!('avatarUrl' in data) || isValidAvatar(data.avatarUrl)) &&
+        data.rulesAcknowledged is bool &&
+        data.joinedAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidPlayerPrivate(data) {
+      return data.keys().hasAll(['uid', 'email', 'phone', 'updatedAt']) &&
+        data.keys().hasOnly(['uid', 'email', 'phone', 'joinCode', 'updatedAt']) &&
+        isValidId(data.uid) &&
+        data.email is string && data.email.size() >= 5 && data.email.size() <= 120 &&
+        data.phone is string && data.phone.size() >= 6 && data.phone.size() <= 20 &&
+        data.phone.matches('^\\+?[0-9\\s()-]+$') &&
+        (!('joinCode' in data) || (data.joinCode is string && data.joinCode.size() <= 24)) &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidRegistrationConfig(data) {
+      return data.keys().hasAll(['code', 'enabled', 'updatedAt']) &&
+        data.keys().hasOnly(['code', 'enabled', 'updatedAt']) &&
+        data.code is string && data.code.size() >= 4 && data.code.size() <= 24 &&
+        data.enabled is bool &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidRegistrationStatus(data) {
+      return data.keys().hasAll(['required', 'updatedAt']) &&
+        data.keys().hasOnly(['required', 'updatedAt']) &&
+        data.required is bool &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidRule(data) {
+      return data.keys().hasAll(['number', 'title', 'description', 'updatedAt']) &&
+        data.keys().hasOnly(['number', 'title', 'description', 'updatedAt']) &&
+        data.number is string && data.number.size() >= 1 && data.number.size() <= 4 &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 100 &&
+        data.description is string && data.description.size() >= 1 && data.description.size() <= 600 &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidFormation(data) {
+      return data.keys().hasAll(['activeFormation', 'slots', 'tacticalNotes', 'updatedAt']) &&
+        data.keys().hasOnly(['activeFormation', 'slots', 'tacticalNotes', 'updatedAt']) &&
+        data.activeFormation in ['2-2-1', '1-3-1', '4-3-3', '4-4-2', '4-2-3-1', '3-5-2'] &&
+        data.slots is list && data.slots.size() > 0 && data.slots.size() <= 11 &&
+        data.slots[0] is map &&
+        data.tacticalNotes is string && data.tacticalNotes.size() <= 1000 &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidVideo(data) {
+      return data.keys().hasAll(['title', 'url', 'category', 'duration', 'coachNote', 'addedAt', 'updatedAt']) &&
+        data.keys().hasOnly(['title', 'url', 'category', 'duration', 'coachNote', 'addedAt', 'updatedAt']) &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 120 &&
+        data.url is string && data.url.size() >= 8 && data.url.size() <= 500 &&
+        data.url.matches('^https?://.*') &&
+        data.category in ['Tactics', 'Fitness', 'Finishing', 'Defense', 'Goalkeeping'] &&
+        data.duration is string && data.duration.size() <= 20 &&
+        data.coachNote is string && data.coachNote.size() <= 400 &&
+        data.addedAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidMatch(data) {
+      return data.keys().hasAll(['opponent', 'dateTime', 'venue', 'competition', 'kitColor', 'callUpNote', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['opponent', 'dateTime', 'venue', 'competition', 'kitColor', 'callUpNote', 'createdAt', 'updatedAt']) &&
+        data.opponent is string && data.opponent.size() >= 1 && data.opponent.size() <= 80 &&
+        data.dateTime is string && data.dateTime.size() >= 8 && data.dateTime.size() <= 40 &&
+        data.venue is string && data.venue.size() >= 1 && data.venue.size() <= 140 &&
+        data.competition is string && data.competition.size() <= 80 &&
+        data.kitColor is string && data.kitColor.size() <= 60 &&
+        data.callUpNote is string && data.callUpNote.size() <= 400 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidRsvp(data) {
+      return data.keys().hasAll(['userId', 'status', 'note', 'updatedAt']) &&
+        data.keys().hasOnly(['userId', 'status', 'note', 'updatedAt']) &&
+        isValidId(data.userId) &&
+        data.status in ['going', 'maybe', 'out'] &&
+        data.note is string && data.note.size() <= 160 &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidGroupMessage(data) {
+      return data.keys().hasAll(['senderId', 'senderName', 'senderRole', 'senderJersey', 'tag', 'text', 'createdAt']) &&
+        data.keys().hasOnly(['senderId', 'senderName', 'senderRole', 'senderJersey', 'senderAvatarUrl', 'tag', 'text', 'createdAt']) &&
+        isValidId(data.senderId) &&
+        data.senderName is string && data.senderName.size() >= 1 && data.senderName.size() <= 60 &&
+        data.senderRole in ['manager', 'player'] &&
+        data.senderJersey is int && data.senderJersey >= 0 && data.senderJersey <= 99 &&
+        (!('senderAvatarUrl' in data) || (data.senderAvatarUrl is string && data.senderAvatarUrl.size() <= 500 && data.senderAvatarUrl.matches('^https?://.*'))) &&
+        isValidChatTag(data.tag) &&
+        data.text is string && data.text.size() >= 1 && data.text.size() <= 500 &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidPrivateMessage(data) {
+      return data.keys().hasAll(['playerId', 'senderId', 'senderRole', 'tag', 'text', 'createdAt', 'readByManager', 'readByPlayer']) &&
+        data.keys().hasOnly(['playerId', 'senderId', 'senderRole', 'tag', 'text', 'createdAt', 'readByManager', 'readByPlayer']) &&
+        isValidId(data.playerId) &&
+        isValidId(data.senderId) &&
+        data.senderRole in ['manager', 'player'] &&
+        isValidChatTag(data.tag) &&
+        data.text is string && data.text.size() >= 1 && data.text.size() <= 600 &&
+        data.createdAt is timestamp &&
+        data.readByManager is bool &&
+        data.readByPlayer is bool;
+    }
+
+    function isValidDirectMessage(data) {
+      return data.keys().hasAll(['threadId', 'senderId', 'recipientId', 'senderName', 'senderRole', 'senderJersey', 'text', 'createdAt', 'readByRecipient']) &&
+        data.keys().hasOnly(['threadId', 'senderId', 'recipientId', 'senderName', 'senderRole', 'senderJersey', 'text', 'createdAt', 'readByRecipient']) &&
+        data.threadId is string && data.threadId.size() >= 3 && data.threadId.size() <= 260 &&
+        data.threadId.matches('^[a-zA-Z0-9_\\-]+$') &&
+        isValidId(data.senderId) &&
+        isValidId(data.recipientId) &&
+        data.senderName is string && data.senderName.size() >= 1 && data.senderName.size() <= 60 &&
+        data.senderRole in ['manager', 'player'] &&
+        data.senderJersey is int && data.senderJersey >= 0 && data.senderJersey <= 99 &&
+        data.text is string && data.text.size() >= 1 && data.text.size() <= 600 &&
+        data.createdAt is timestamp &&
+        data.readByRecipient is bool;
+    }
+
+    function isValidPlayerStats(data) {
+      return data.keys().hasAll(['playerId', 'goals', 'assists', 'motm', 'rating', 'updatedAt']) &&
+        data.keys().hasOnly(['playerId', 'goals', 'assists', 'motm', 'rating', 'imageUrl', 'updatedAt']) &&
+        isValidId(data.playerId) &&
+        data.goals is int && data.goals >= 0 && data.goals <= 999 &&
+        data.assists is int && data.assists >= 0 && data.assists <= 999 &&
+        data.motm is int && data.motm >= 0 && data.motm <= 999 &&
+        (data.rating is int || data.rating is float) && data.rating >= 0 && data.rating <= 10 &&
+        (!('imageUrl' in data) || isValidBannerImage(data.imageUrl)) &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidTrainingSession(data) {
+      return data.keys().hasAll(['dateTime', 'venue', 'focus', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['dateTime', 'venue', 'focus', 'createdAt', 'updatedAt']) &&
+        data.dateTime is string && data.dateTime.size() >= 8 && data.dateTime.size() <= 40 &&
+        data.venue is string && data.venue.size() >= 1 && data.venue.size() <= 140 &&
+        data.focus is string && data.focus.size() <= 300 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidTrainingRsvp(data) {
+      return data.keys().hasAll(['userId', 'status', 'updatedAt']) &&
+        data.keys().hasOnly(['userId', 'status', 'updatedAt']) &&
+        isValidId(data.userId) &&
+        data.status in ['in', 'out'] &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidFine(data) {
+      return data.keys().hasAll(['playerId', 'playerName', 'amount', 'reason', 'status', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['playerId', 'playerName', 'amount', 'reason', 'status', 'createdAt', 'updatedAt']) &&
+        isValidId(data.playerId) &&
+        data.playerName is string && data.playerName.size() >= 1 && data.playerName.size() <= 60 &&
+        (data.amount is int || data.amount is float) && data.amount >= 0 && data.amount <= 1000000 &&
+        data.reason is string && data.reason.size() >= 1 && data.reason.size() <= 240 &&
+        data.status in ['pending', 'paid'] &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    // --- Collection Rules ---
+
+    // One-time atomic first-admin claim lock (immutable forever once created)
+    match /clubMeta/adminInit {
+      allow get: if isSignedIn();
+      allow list: if false;
+      allow create: if isSignedIn() &&
+        !exists(/databases/$(database)/documents/clubMeta/adminInit) &&
+        isValidAdminInit(incoming()) &&
+        incoming().adminUid == request.auth.uid &&
+        incoming().email == request.auth.token.email &&
+        incoming().createdAt == request.time &&
+        getAfter(/databases/$(database)/documents/admins/$(request.auth.uid)).data.uid == request.auth.uid;
+      allow update, delete: if false;
+    }
+
+    // Trusted admins (first account can claim atomically with /clubMeta/adminInit; afterwards admin-only)
+    match /admins/{uid} {
+      allow get: if isValidId(uid) && (isOwner(uid) || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isSignedIn() && isValidId(uid) && isValidAdmin(incoming()) &&
+        incoming().uid == uid && incoming().createdAt == request.time && (
+          isAdmin() || (
+            isOwner(uid) &&
+            !exists(/databases/$(database)/documents/clubMeta/adminInit) &&
+            getAfter(/databases/$(database)/documents/clubMeta/adminInit).data.adminUid == uid
+          )
+        );
+      allow update: if isAdmin() && isValidId(uid) && isValidAdmin(incoming()) && incoming().uid == existing().uid && incoming().createdAt == existing().createdAt;
+      allow delete: if isAdmin() && isValidId(uid);
+    }
+
+    // Public-within-club squad profiles (no PII)
+    match /players/{uid} {
+      allow get: if isValidId(uid) && (isOwner(uid) || isAdmin() || (isApprovedPlayer() && existing().status == 'approved'));
+      allow list: if isAdmin() || (isApprovedPlayer() && existing().status == 'approved');
+      allow create: if isSignedIn() && isValidId(uid) && isValidPlayerProfile(incoming()) && (
+        (isOwner(uid) && incoming().id == request.auth.uid && incoming().role == 'player' && incoming().status == 'pending' && incoming().joinedAt == request.time && incoming().updatedAt == request.time &&
+          getAfter(/databases/$(database)/documents/playerPrivate/$(uid)).data.uid == uid) ||
+        (isAdmin() && incoming().id == uid && incoming().joinedAt == request.time && incoming().updatedAt == request.time)
+      );
+      allow update: if isSignedIn() && isValidId(uid) && isValidPlayerProfile(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().joinedAt == existing().joinedAt &&
+        incoming().updatedAt == request.time && (
+          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'age', 'jerseyNumber', 'position', 'positionGroup', 'status', 'avatarUrl', 'rulesAcknowledged', 'updatedAt'])) ||
+          (isOwner(uid) && incoming().role == existing().role && incoming().status == existing().status &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['name', 'age', 'jerseyNumber', 'position', 'positionGroup', 'avatarUrl', 'rulesAcknowledged', 'updatedAt']))
+        );
+      allow delete: if isAdmin() && isValidId(uid);
+    }
+
+    // Strict PII isolation: email & phone readable ONLY by owner or admin; Invite Code verified server-side
+    match /playerPrivate/{uid} {
+      allow get: if isValidId(uid) && (isOwner(uid) || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isSignedIn() && isValidId(uid) && isValidPlayerPrivate(incoming()) &&
+        incoming().uid == uid && incoming().updatedAt == request.time && (
+          isAdmin() || (
+            isOwner(uid) && (
+              !exists(/databases/$(database)/documents/clubMeta/registration) ||
+              get(/databases/$(database)/documents/clubMeta/registration).data.enabled == false ||
+              ('joinCode' in incoming() && incoming().joinCode == get(/databases/$(database)/documents/clubMeta/registration).data.code)
+            )
+          )
+        );
+      allow update: if isSignedIn() && isValidId(uid) && isValidPlayerPrivate(incoming()) &&
+        incoming().uid == existing().uid && incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['email', 'phone', 'updatedAt']) &&
+        (isOwner(uid) || isAdmin());
+      allow delete: if isAdmin() && isValidId(uid);
+    }
+
+    // Club Rules
+    match /rules/{ruleId} {
+      allow get: if isValidId(ruleId) && isClubMember();
+      allow list: if isClubMember();
+      allow create: if isAdmin() && isValidId(ruleId) && isValidRule(incoming()) && incoming().updatedAt == request.time;
+      allow update: if isAdmin() && isValidId(ruleId) && isValidRule(incoming()) && incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['number', 'title', 'description', 'updatedAt']);
+      allow delete: if isAdmin() && isValidId(ruleId);
+    }
+
+    // Formation single document
+    match /clubMeta/formation {
+      allow get: if isClubMember();
+      allow list: if false;
+      allow create: if isAdmin() && isValidFormation(incoming()) && incoming().updatedAt == request.time;
+      allow update: if isAdmin() && isValidFormation(incoming()) && incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['activeFormation', 'slots', 'tacticalNotes', 'updatedAt']);
+      allow delete: if false;
+    }
+
+    // Secret club registration / invite code (admin read/write only; verified server-side on signup)
+    match /clubMeta/registration {
+      allow get: if isAdmin();
+      allow list: if false;
+      allow create: if isAdmin() && isValidRegistrationConfig(incoming()) && incoming().updatedAt == request.time;
+      allow update: if isAdmin() && isValidRegistrationConfig(incoming()) && incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['code', 'enabled', 'updatedAt']);
+      allow delete: if false;
+    }
+
+    // Non-secret invite code requirement flag
+    match /clubMeta/registrationStatus {
+      allow get: if isSignedIn();
+      allow list: if false;
+      allow create: if isAdmin() && isValidRegistrationStatus(incoming()) && incoming().updatedAt == request.time;
+      allow update: if isAdmin() && isValidRegistrationStatus(incoming()) && incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['required', 'updatedAt']);
+      allow delete: if false;
+    }
+
+    // Admin-editable Home team banner
+    match /clubMeta/banner {
+      allow get: if isClubMember();
+      allow list: if false;
+      allow create: if isAdmin() && isValidBanner(incoming()) && incoming().updatedAt == request.time;
+      allow update: if isAdmin() && isValidBanner(incoming()) && incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['imageUrl', 'caption', 'updatedAt']);
+      allow delete: if isAdmin();
+    }
+
+    // Kamikaze Football Club News banners (10+ supported)
+    match /news/{newsId} {
+      allow get: if isValidId(newsId) && isClubMember();
+      allow list: if isClubMember();
+      allow create: if isAdmin() && isValidId(newsId) && isValidNews(incoming()) &&
+        incoming().createdAt == request.time && incoming().updatedAt == request.time;
+      allow update: if isAdmin() && isValidId(newsId) && isValidNews(incoming()) &&
+        incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['title', 'summary', 'imageUrl', 'updatedAt']);
+      allow delete: if isAdmin() && isValidId(newsId);
+    }
+
+    // Training Videos
+    match /trainingVideos/{videoId} {
+      allow get: if isValidId(videoId) && isClubMember();
+      allow list: if isClubMember();
+      allow create: if isAdmin() && isValidId(videoId) && isValidVideo(incoming()) &&
+        incoming().addedAt == request.time && incoming().updatedAt == request.time;
+      allow update: if isAdmin() && isValidId(videoId) && isValidVideo(incoming()) &&
+        incoming().addedAt == existing().addedAt && incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['title', 'url', 'category', 'duration', 'coachNote', 'updatedAt']);
+      allow delete: if isAdmin() && isValidId(videoId);
+    }
+
+    // Match Call-Ups
+    match /matches/{matchId} {
+      allow get: if isValidId(matchId) && isClubMember();
+      allow list: if isClubMember();
+      allow create: if isAdmin() && isValidId(matchId) && isValidMatch(incoming()) &&
+        incoming().createdAt == request.time && incoming().updatedAt == request.time;
+      allow update: if isAdmin() && isValidId(matchId) && isValidMatch(incoming()) &&
+        incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['opponent', 'dateTime', 'venue', 'competition', 'kitColor', 'callUpNote', 'updatedAt']);
+      allow delete: if isAdmin() && isValidId(matchId);
+
+      // RSVPs subcollection
+      match /rsvps/{uid} {
+        allow get: if isValidId(matchId) && isValidId(uid) && isClubMember();
+        allow list: if isValidId(matchId) && isClubMember();
+        allow create: if isSignedIn() && isValidId(matchId) && isValidId(uid) && isValidRsvp(incoming()) &&
+          incoming().updatedAt == request.time &&
+          exists(/databases/$(database)/documents/matches/$(matchId)) && (
+            (isAdmin() && incoming().userId == uid) ||
+            (isApprovedPlayer() && isOwner(uid) && incoming().userId == request.auth.uid)
+          );
+        allow update: if isSignedIn() && isValidId(matchId) && isValidId(uid) && isValidRsvp(incoming()) &&
+          incoming().userId == existing().userId && incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['status', 'note', 'updatedAt']) &&
+          exists(/databases/$(database)/documents/matches/$(matchId)) && (
+            isAdmin() || (isApprovedPlayer() && isOwner(uid))
+          );
+        allow delete: if isValidId(matchId) && isValidId(uid) && (isAdmin() || isOwner(uid));
+      }
+    }
+
+    // Club Group Chat (messages immutable; owner or admin may delete)
+    match /groupMessages/{msgId} {
+      allow get: if isValidId(msgId) && isClubMember();
+      allow list: if isClubMember();
+      allow create: if isSignedIn() && isValidId(msgId) && isValidGroupMessage(incoming()) &&
+        incoming().senderId == request.auth.uid && incoming().createdAt == request.time && (
+          (isAdmin() && incoming().senderRole == 'manager') ||
+          (isApprovedPlayer() && incoming().senderRole == 'player')
+        );
+      allow update: if false;
+      allow delete: if isValidId(msgId) && (isAdmin() || (isApprovedPlayer() && existing().senderId == request.auth.uid));
+    }
+
+    // Private 1-to-1 Player-to-Manager Chat
+    match /privateMessages/{msgId} {
+      allow get: if isValidId(msgId) && (isAdmin() || (isApprovedPlayer() && existing().playerId == request.auth.uid));
+      allow list: if isAdmin() || (isApprovedPlayer() && existing().playerId == request.auth.uid);
+      allow create: if isSignedIn() && isValidId(msgId) && isValidPrivateMessage(incoming()) &&
+        incoming().senderId == request.auth.uid && incoming().createdAt == request.time && (
+          (isAdmin() && incoming().senderRole == 'manager') ||
+          (isApprovedPlayer() && incoming().playerId == request.auth.uid && incoming().senderRole == 'player')
+        );
+      allow update: if isSignedIn() && isValidId(msgId) && isValidPrivateMessage(incoming()) &&
+        incoming().playerId == existing().playerId &&
+        incoming().senderId == existing().senderId &&
+        incoming().senderRole == existing().senderRole &&
+        incoming().tag == existing().tag &&
+        incoming().text == existing().text &&
+        incoming().createdAt == existing().createdAt && (
+          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['readByManager'])) ||
+          (isApprovedPlayer() && existing().playerId == request.auth.uid && incoming().diff(existing()).affectedKeys().hasOnly(['readByPlayer']))
+        );
+      allow delete: if isAdmin() && isValidId(msgId);
+    }
+
+    // Player-to-Player (and Member-to-Member) Private Direct Messages
+    match /directMessages/{msgId} {
+      allow get: if isValidId(msgId) && isClubMember() && (
+        existing().senderId == request.auth.uid ||
+        existing().recipientId == request.auth.uid
+      );
+      allow list: if isClubMember() && (
+        existing().senderId == request.auth.uid ||
+        existing().recipientId == request.auth.uid
+      );
+      allow create: if isSignedIn() && isValidId(msgId) && isValidDirectMessage(incoming()) &&
+        isClubMember() &&
+        incoming().senderId == request.auth.uid &&
+        incoming().recipientId != request.auth.uid &&
+        incoming().readByRecipient == false &&
+        incoming().createdAt == request.time && (
+          (isAdmin() && incoming().senderRole == 'manager') ||
+          (isApprovedPlayer() && incoming().senderRole == 'player')
+        ) && (
+          exists(/databases/$(database)/documents/admins/$(incoming().recipientId)) ||
+          (exists(/databases/$(database)/documents/players/$(incoming().recipientId)) &&
+            get(/databases/$(database)/documents/players/$(incoming().recipientId)).data.status == 'approved')
+        );
+      allow update: if isSignedIn() && isValidId(msgId) && isValidDirectMessage(incoming()) &&
+        isClubMember() &&
+        existing().recipientId == request.auth.uid &&
+        incoming().threadId == existing().threadId &&
+        incoming().senderId == existing().senderId &&
+        incoming().recipientId == existing().recipientId &&
+        incoming().senderName == existing().senderName &&
+        incoming().senderRole == existing().senderRole &&
+        incoming().senderJersey == existing().senderJersey &&
+        incoming().text == existing().text &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().readByRecipient == true &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['readByRecipient']);
+      allow delete: if isValidId(msgId) && isClubMember() && (
+        existing().senderId == request.auth.uid || isAdmin()
+      );
+    }
+
+    // Player Season Stats (goals, assists, best player count, rating, card image)
+    match /playerStats/{uid} {
+      allow get: if isValidId(uid) && isClubMember();
+      allow list: if isClubMember();
+      allow create: if isAdmin() && isValidId(uid) && isValidPlayerStats(incoming()) &&
+        incoming().playerId == uid && incoming().updatedAt == request.time;
+      allow update: if isAdmin() && isValidId(uid) && isValidPlayerStats(incoming()) &&
+        incoming().playerId == existing().playerId && incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['goals', 'assists', 'motm', 'rating', 'imageUrl', 'updatedAt']);
+      allow delete: if isAdmin() && isValidId(uid);
+    }
+
+    // Training Sessions & IN/OUT Attendance
+    match /trainingSessions/{sessionId} {
+      allow get: if isValidId(sessionId) && isClubMember();
+      allow list: if isClubMember();
+      allow create: if isAdmin() && isValidId(sessionId) && isValidTrainingSession(incoming()) &&
+        incoming().createdAt == request.time && incoming().updatedAt == request.time;
+      allow update: if isAdmin() && isValidId(sessionId) && isValidTrainingSession(incoming()) &&
+        incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['dateTime', 'venue', 'focus', 'updatedAt']);
+      allow delete: if isAdmin() && isValidId(sessionId);
+
+      match /rsvps/{uid} {
+        allow get: if isValidId(sessionId) && isValidId(uid) && isClubMember();
+        allow list: if isValidId(sessionId) && isClubMember();
+        allow create: if isSignedIn() && isValidId(sessionId) && isValidId(uid) && isValidTrainingRsvp(incoming()) &&
+          incoming().updatedAt == request.time &&
+          exists(/databases/$(database)/documents/trainingSessions/$(sessionId)) && (
+            (isAdmin() && incoming().userId == uid) ||
+            (isApprovedPlayer() && isOwner(uid) && incoming().userId == request.auth.uid)
+          );
+        allow update: if isSignedIn() && isValidId(sessionId) && isValidId(uid) && isValidTrainingRsvp(incoming()) &&
+          incoming().userId == existing().userId && incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']) &&
+          exists(/databases/$(database)/documents/trainingSessions/$(sessionId)) && (
+            isAdmin() || (isApprovedPlayer() && isOwner(uid))
+          );
+        allow delete: if isValidId(sessionId) && isValidId(uid) && (isAdmin() || isOwner(uid));
+      }
+    }
+
+    // Player Fines (strict privacy: player sees only their own fines; admin manages all)
+    match /fines/{fineId} {
+      allow get: if isValidId(fineId) && (isAdmin() || (isApprovedPlayer() && existing().playerId == request.auth.uid));
+      allow list: if isAdmin() || (isApprovedPlayer() && existing().playerId == request.auth.uid);
+      allow create: if isAdmin() && isValidId(fineId) && isValidFine(incoming()) &&
+        incoming().createdAt == request.time && incoming().updatedAt == request.time;
+      allow update: if isAdmin() && isValidId(fineId) && isValidFine(incoming()) &&
+        incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['playerId', 'playerName', 'amount', 'reason', 'status', 'updatedAt']);
+      allow delete: if isAdmin() && isValidId(fineId);
+    }
+  }
+}

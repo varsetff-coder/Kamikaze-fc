@@ -32,16 +32,22 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: Setup Android SDK
-        uses: android-actions/setup-android@v3
-
-      - name: Install Android build tools & platform
+      - name: Configure pre-installed Android SDK & build tools
         run: |
-          yes | sdkmanager --licenses > /dev/null || true
-          sdkmanager "platforms;android-35" "build-tools;35.0.0"
+          SDK_DIR="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          echo "Using Android SDK at: $SDK_DIR"
+          echo "ANDROID_HOME=$SDK_DIR" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK_DIR" >> "$GITHUB_ENV"
+          SDKMANAGER=$(command -v sdkmanager || find "$SDK_DIR/cmdline-tools" -name sdkmanager -type f 2>/dev/null | sort -V | tail -n 1)
+          if [ -z "$SDKMANAGER" ]; then
+            echo "sdkmanager not found!" && exit 1
+          fi
+          echo "$(dirname "$SDKMANAGER")" >> "$GITHUB_PATH"
+          yes | "$SDKMANAGER" --licenses > /dev/null || true
+          "$SDKMANAGER" "platforms;android-35" "build-tools;35.0.0"
 
       - name: Install Pillow for launcher icons
-        run: python3 -m pip install --quiet pillow
+        run: python3 -m pip install --break-system-packages --quiet pillow || python3 -m pip install --quiet pillow
 
       - name: Generate Android WebView project
         run: |
@@ -453,6 +459,7 @@ jobs:
           KEY_ALIAS: ${{ secrets.KEY_ALIAS || 'kkfc' }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD || 'kkfc2026release' }}
         run: |
+          echo "sdk.dir=${ANDROID_HOME}" > local.properties
           gradle assembleRelease --no-daemon
           cp app/build/outputs/apk/release/app-release.apk ../kamikaze-fc.apk
 
